@@ -1,0 +1,11 @@
+{
+  // Cloudflare Workers configuration for this game.
+  // Workers Builds runs `npm run build` (Vite -> ./dist/index.html) and then
+  // `npx wrangler deploy`, which uploads ./dist as static assets.
+  // NOTE: "name" must match the Worker project name in the Cloudflare dashboard.
+  "name": "potato-king",
+  "compatibility_date": "2025-01-01",
+  "assets": {
+    "directory": "./dist"
+  }
+}
