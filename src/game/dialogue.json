@@ -1,0 +1,23 @@
+{
+  "narrator0": { "text": "تاج‌گذاری گوجه ۵۰۰ هزار تومنی", "speaker": "narrator", "emotion": "neutral", "priority": 100, "cooldown": 0 },
+  "introOrder": { "text": "آناناس! سریع باش! تاجم را بیاور! من دیگر سلطان میوه‌ها هستم!", "emotion": "angry", "priority": 95, "cooldown": 0 },
+  "intro0": { "text": "گوجه کیلوی ۵۰۰ هزار تومن در دسته میوه‌ها قرار گرفت!", "emotion": "proud", "priority": 95, "cooldown": 0 },
+  "intro1": { "text": "بالاخره! حقم بود سلطان میوه‌ها بشم!", "emotion": "proud", "priority": 95, "cooldown": 0 },
+  "intro2": { "text": "از این به بعد همه باید به من احترام بذارن!", "emotion": "angry", "priority": 95, "cooldown": 0 },
+  "intro3": { "text": "چی؟! آدم‌ها اومدن منو بدزدن؟!", "emotion": "shock", "priority": 95, "cooldown": 0 },
+  "intro4": { "text": "پیــــاز! زود باش! نذار به من نزدیک بشن!", "emotion": "scared", "priority": 95, "cooldown": 0 },
+  "enemyNear": { "text": "پیاز! یکی داره میاد! حواست باشه!", "emotion": "scared", "priority": 35, "cooldown": 22 },
+  "many": { "text": "ای وای! این همه آدم از کجا پیداشون شد؟!", "emotion": "shock", "priority": 45, "cooldown": 30 },
+  "throneClose": { "text": "پیاز! پیــــاز! دارن میان سراغم!", "emotion": "scared", "priority": 60, "cooldown": 12 },
+  "defendTomato": { "text": "پیاز! از گوجه ۵۰۰ هزار تومن دفاع کن!", "emotion": "scared", "priority": 80, "cooldown": 16 },
+  "kingHit": { "text": "آخ! تاج و تختم رو به باد دادی!", "emotion": "pain", "priority": 70, "cooldown": 9 },
+  "kill": { "text": "آفرین! همین‌طوری ادامه بده!", "emotion": "happy", "priority": 20, "cooldown": 18 },
+  "lowHealth": { "text": "خودتو جمع کن پیاز! الان وقت مردن نیست!", "emotion": "angry", "priority": 65, "cooldown": 20 },
+  "boss": { "text": "یا خدای میوه‌ها! این دیگه چه هیولاییه؟!", "emotion": "shock", "priority": 90, "cooldown": 5 },
+  "waveDone": { "text": "آفرین سرباز من! فعلاً نجات پیدا کردم!", "emotion": "happy", "priority": 80, "cooldown": 0 },
+  "defeat": { "text": "نههههه! من هنوز کلی پادشاهی نکرده بودم!", "emotion": "sad", "priority": 100, "cooldown": 0 },
+  "funny1": { "text": "پیاز! بعد از جنگ یه خوراکی برام بیار!", "emotion": "happy", "priority": 10, "cooldown": 60 },
+  "funny2": { "text": "مواظب تاجم باش! خیلی گرونه!", "emotion": "proud", "priority": 10, "cooldown": 60 },
+  "funny3": { "text": "من برای جنگ ساخته نشدم، برای سلطنت ساخته شدم!", "emotion": "proud", "priority": 10, "cooldown": 60 },
+  "laugh": { "text": "ها ها ها ها!", "emotion": "laugh", "priority": 95, "cooldown": 0 }
+}
