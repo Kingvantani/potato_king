@@ -33,7 +33,7 @@ const env = import.meta.env;
 const CONFIG = {
   appKey: String(env.VITE_TAPSSELL_APP_KEY || "brmdosebtgpptaphnadtklmqpopesqhqeptbrhfnlfegihasigacechjcgisnsatebgihn"),
   zoneId: String(env.VITE_TAPSSELL_ZONE_ID || "6b33cfdd4008d92cd0c2a27f"),
-  appPackageName: String(env.VITE_TAPSSELL_PACKAGE || "com.fruitking.koge"),
+  appPackageName: String(env.VITE_TAPSSELL_PACKAGE || "com.goge.com"),
   appVersionCode: "1",
   appVersionName: "1.0.0",
   platform: (env.VITE_TAPSSELL_PLATFORM === "NATIVE" ? "NATIVE" : "WEB") as Platform,
@@ -42,7 +42,7 @@ const CONFIG = {
 /** How long the player must keep the ad on screen before the reward unlocks. */
 export const AD_SECONDS = 10;
 
-const REQUEST_TIMEOUT_MS = 9000;
+const REQUEST_TIMEOUT_MS = 15000;
 
 export interface AdCreative {
   title: string;
@@ -106,7 +106,7 @@ interface TapsellV3Global {
     adId: string,
     disableBack: boolean,
     immersiveMode: boolean,
-    rotationMode: string,
+    rotationMode: number | string,
     showDialog: boolean,
     callback?: (result: CordovaAdResult) => void,
   ): void;
@@ -124,10 +124,18 @@ declare global {
   interface Window {
     tapsell?: TapsellV3Global;
     TapsellPlus?: TapsellPlusGlobal;
+    cordova?: unknown;
   }
 }
 
-let initializedKey: string | null = null;
+let plusInit: Promise<void> | null = null;
+let v3Initialized = false;
+let lastAdError: string | null = null;
+
+/** Last failure reason (shown on the defeat screen while the ad setup is being tested). */
+export function getLastAdError(): string | null {
+  return lastAdError;
+}
 
 /** `cordova.fireDocumentEvent` puts the payload on the event itself; CustomEvent puts it on `detail`. */
 function cordovaEventData(event: Event): CordovaAdResult {
@@ -137,12 +145,45 @@ function cordovaEventData(event: Event): CordovaAdResult {
   return raw as unknown as CordovaAdResult;
 }
 
-/** `TapsellPlus` — request the rewarded video in advance (resolves with its responseId). */
-function requestPlusAd(plus: TapsellPlusGlobal): Promise<RewardAd> {
-  if (initializedKey !== `plus:${CONFIG.appKey}`) {
-    initializedKey = `plus:${CONFIG.appKey}`;
-    plus.initialize(CONFIG.appKey);
+/** Initialise TapsellPlus once and wait (briefly) for the plugin's init callback. */
+function ensurePlusInitialized(plus: TapsellPlusGlobal): Promise<void> {
+  if (!plusInit) {
+    plusInit = new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        document.removeEventListener("onInitializeSuccess", done);
+        document.removeEventListener("onInitializeFailed", done);
+        resolve();
+      };
+      const timer = window.setTimeout(done, 3000);
+      document.addEventListener("onInitializeSuccess", done);
+      document.addEventListener("onInitializeFailed", done);
+      try {
+        plus.initialize(CONFIG.appKey);
+      } catch {
+        done();
+      }
+    });
   }
+  return plusInit;
+}
+
+function ensureV3Initialized(tapsell: TapsellV3Global): void {
+  if (v3Initialized) return;
+  v3Initialized = true;
+  try {
+    tapsell.initialize(CONFIG.appKey);
+  } catch {
+    v3Initialized = false;
+  }
+}
+
+/** `TapsellPlus` — request the rewarded video in advance (resolves with its responseId). */
+async function requestPlusAd(plus: TapsellPlusGlobal): Promise<RewardAd> {
+  await ensurePlusInitialized(plus);
   return new Promise<RewardAd>((resolve, reject) => {
     let settled = false;
     const finish = (fn: () => void) => {
@@ -225,10 +266,7 @@ function makePlusAd(plus: TapsellPlusGlobal, responseId: string): RewardAd {
 
 /** `tapsell` — official v3 Cordova plugin: request first, then show when the player is ready. */
 function requestV3Ad(tapsell: TapsellV3Global): Promise<RewardAd> {
-  if (initializedKey !== `v3:${CONFIG.appKey}`) {
-    initializedKey = `v3:${CONFIG.appKey}`;
-    tapsell.initialize(CONFIG.appKey);
-  }
+  ensureV3Initialized(tapsell);
   return new Promise<RewardAd>((resolve, reject) => {
     let settled = false;
     const finish = (fn: () => void) => {
@@ -247,22 +285,86 @@ function requestV3Ad(tapsell: TapsellV3Global): Promise<RewardAd> {
       } else if (action === "onExpiring") {
         // The cached ad expired before it could be shown; wait for the next callback / timeout.
       } else {
-        finish(() => reject(new Error(String(result?.error ?? action ?? "No rewarded ad available"))));
+        const reason = result?.error ?? (action === "onNoAdAvailable" ? "No rewarded ad available" : action) ?? "No rewarded ad available";
+        finish(() => reject(new Error(String(reason))));
       }
     });
   });
 }
 
+/**
+ * v3 plugin notes (v3.1.18):
+ * - `showAd`'s JS wrapper drops the callback argument, so `onOpened`/`onClosed`
+ *   never reach the page. The reward result is delivered through
+ *   `setRewardCallback` as `{ action: "onAdShowFinished", completed, rewarded }`.
+ * - `rotation_mode` is read with `args.getInt(3)` in Java, so it must be the
+ *   numeric constant (3 = unlocked), not its variable name.
+ */
 function makeV3Ad(tapsell: TapsellV3Global, adId: string): RewardAd {
-  let rewarded = false;
   let handlers: AdShowHandlers | null = null;
   let shown = false;
+  let finished = false;
+  let rewarded = false;
+  let opened = false;
+  let openTimer = 0;
+  let resumeTimer = 0;
+  let closeGraceTimer = 0;
+  let closeRequested = false;
+
+  const clearTimer = (id: number) => {
+    if (id) window.clearTimeout(id);
+    return 0;
+  };
+
+  const finish = (ok: boolean, failed = false) => {
+    if (finished) return;
+    finished = true;
+    openTimer = clearTimer(openTimer);
+    resumeTimer = clearTimer(resumeTimer);
+    closeGraceTimer = clearTimer(closeGraceTimer);
+    document.removeEventListener("pause", onPause);
+    document.removeEventListener("resume", onResume);
+    const h = handlers;
+    handlers = null;
+    if (!h) return;
+    if (failed) {
+      h.onFail("Ad failed to show.");
+      return;
+    }
+    if (ok) {
+      rewarded = true;
+      h.onRewarded?.();
+    }
+    h.onClosed?.(ok);
+  };
+
+  const onPause = () => {
+    opened = true;
+    openTimer = clearTimer(openTimer);
+  };
+
+  const onResume = () => {
+    if (finished || !shown) return;
+    resumeTimer = clearTimer(resumeTimer);
+    // The SDK reports onAdShowFinished around the same time the webview resumes.
+    resumeTimer = window.setTimeout(() => finish(rewarded), 3000);
+  };
 
   const onReward = (result: CordovaAdResult) => {
     if (result?.action !== "onAdShowFinished") return;
-    if (result.completed && result.rewarded) {
-      rewarded = true;
-      handlers?.onRewarded?.();
+    finish(Boolean(result.completed && result.rewarded));
+  };
+
+  const onShowResult = (result: CordovaAdResult) => {
+    if (result?.action === "onOpened") {
+      opened = true;
+      openTimer = clearTimer(openTimer);
+      handlers?.onImpression?.();
+    } else if (result?.action === "onClosed") {
+      closeRequested = true;
+      // Some plugin forks do forward this callback; give onAdShowFinished a moment to arrive first.
+      closeGraceTimer = clearTimer(closeGraceTimer);
+      closeGraceTimer = window.setTimeout(() => finish(rewarded), 1200);
     }
   };
 
@@ -275,22 +377,35 @@ function makeV3Ad(tapsell: TapsellV3Global, adId: string): RewardAd {
       handlers = h;
       try {
         tapsell.setRewardCallback(onReward);
-        tapsell.showAd(adId, true, true, "tapsell_rotation_unlocked", true, (result) => {
-          if (result?.action === "onOpened") {
-            handlers?.onImpression?.();
-          } else if (result?.action === "onClosed") {
-            const current = handlers;
-            handlers = null;
-            current?.onClosed?.(rewarded);
-          }
-        });
+        document.addEventListener("pause", onPause);
+        document.addEventListener("resume", onResume);
+        // If the plugin never opens the ad (bad zone, expired cache, error), do not stay stuck.
+        openTimer = window.setTimeout(() => {
+          if (!opened && !finished && !closeRequested) finish(false, true);
+        }, 9000);
+        tapsell.showAd(adId, true, true, 3, true, onShowResult);
       } catch (error) {
-        h.onFail(error instanceof Error ? error.message : "Ad failed to show.");
+        finish(false, true);
       }
     },
     click() {},
-    destroy() {},
+    destroy() {
+      finished = true;
+      openTimer = clearTimer(openTimer);
+      resumeTimer = clearTimer(resumeTimer);
+      closeGraceTimer = clearTimer(closeGraceTimer);
+      document.removeEventListener("pause", onPause);
+      document.removeEventListener("resume", onResume);
+      handlers = null;
+    },
   };
+}
+
+/** Call once Cordova is ready (`deviceready`) so the first ad request is fast. */
+export function initCordovaAds(): void {
+  if (typeof window === "undefined") return;
+  if (window.TapsellPlus) void ensurePlusInitialized(window.TapsellPlus);
+  else if (window.tapsell) ensureV3Initialized(window.tapsell);
 }
 
 /** True when the game runs inside a Cordova wrapper with a Tapsell plugin installed. */
@@ -407,12 +522,19 @@ async function requestTapsellAd(): Promise<RewardAd> {
  */
 export async function loadRewardAd(): Promise<RewardAd | null> {
   if (mockEnabled()) return mockAd();
+  lastAdError = null;
   try {
     if (window.TapsellPlus) return await requestPlusAd(window.TapsellPlus);
     if (window.tapsell) return await requestV3Ad(window.tapsell);
+    if (typeof window.cordova !== "undefined") {
+      lastAdError = "پلاگین تپسل در اپلیکیشن نصب نشده است";
+      console.warn("Tapsell ad unavailable:", lastAdError);
+      return null;
+    }
     return await requestTapsellAd();
   } catch (error) {
-    console.warn("Tapsell ad unavailable:", error instanceof Error ? error.message : error);
+    lastAdError = error instanceof Error ? error.message : String(error);
+    console.warn("Tapsell ad unavailable:", lastAdError);
     return null;
   }
 }

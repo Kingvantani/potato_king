@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AD_SECONDS, loadRewardAd, type AdCreative, type RewardAd } from "../game/ads";
+import { AD_SECONDS, getLastAdError, loadRewardAd, type AdCreative, type RewardAd } from "../game/ads";
 import { fa } from "../game/fa";
 import { cn } from "../utils/cn";
 
@@ -82,7 +82,8 @@ export function useRewardAd(onRewarded: () => void): RewardAdController {
     }
     if (!ad) {
       setStatus("idle");
-      setNotice(NOT_AVAILABLE);
+      const reason = getLastAdError();
+      setNotice(reason ? `${NOT_AVAILABLE} (${reason})` : NOT_AVAILABLE);
       return;
     }
     adRef.current = ad;
